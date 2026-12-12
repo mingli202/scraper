@@ -1,11 +1,12 @@
 import json
+import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from scraper import sync_ratings
-from scraper.models import Rating
+from scraper.models import LecLab, ParsedPdf, Rating, Section
 
 
 class FakeConvex(sync_ratings.Convex):
@@ -67,3 +68,41 @@ def test_save_ratings_upserts_in_batches(monkeypatch: pytest.MonkeyPatch):
         "status": "foundn't",
         "pId": "0",
     }
+
+
+@pytest.mark.parametrize(("stdout", "result"), [("", None), ("\n", None), ("[]\n", [])])
+def test_run_parses_the_cli_output(
+    monkeypatch: pytest.MonkeyPatch, stdout: str, result: Any
+):
+    def fake_run(cmd: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        assert cmd[:4] == ["bunx", "convex", "run", "fn"]
+        return subprocess.CompletedProcess(cmd, 0, stdout=stdout, stderr="")
+
+    monkeypatch.setattr(sync_ratings.subprocess, "run", fake_run)
+
+    assert sync_ratings.Convex(Path("."), prod=False).run("fn") == result
+
+
+def test_pdf_profs_are_the_unique_profs_of_the_parsed_pdf(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    def section(id: str, *profs: str) -> Section:
+        return Section(
+            id=id,
+            code="420-110-AB",
+            section=id,
+            leclabs=[LecLab(prof=p) for p in profs],
+        )
+
+    parsed = ParsedPdf(
+        semester="WINTER 2027",
+        sections_by_id={
+            "1": section("1", "Bérubé, Amélie", "Doe, Jane"),
+            "2": section("2", "Doe, Jane", ""),
+        },
+    )
+    monkeypatch.setattr(sync_ratings.lib, "the_entire_loop", lambda _: parsed)
+
+    profs = sync_ratings.get_pdf_profs(Path("new.pdf"))
+
+    assert sorted(profs) == ["Bérubé, Amélie", "Doe, Jane"]

@@ -5,6 +5,9 @@ backend's time limit.
 
 Uses the convex cli of the next-schedule-maker project, so you must be logged
 in to convex there.
+
+To publish a new pdf with fresh ratings, run this with `--pdf` first, then
+upload the pdf: the upload attaches the ratings from the table.
 """
 
 import json
@@ -17,7 +20,7 @@ import requests
 import typer
 from pydantic import TypeAdapter
 
-from scraper import util
+from scraper import lib, util
 from scraper.files import Files
 from scraper.models import Rating, Section
 from scraper.scraper import scrape_known_and_new
@@ -47,6 +50,9 @@ class Convex:
         if res.returncode != 0:
             raise RuntimeError(f"convex run {function} failed:\n{res.stderr}")
 
+        # functions returning nothing (like mutations) print nothing
+        if res.stdout.strip() == "":
+            return None
         return json.loads(res.stdout)
 
 
@@ -72,6 +78,17 @@ def get_known_pids(
             pids[prof] = pid
 
     return pids
+
+
+def get_pdf_profs(pdf_path: Path) -> list[str]:
+    """
+    The profs of the given schedule of classes pdf, parsed like the backend
+    parses uploads so the names match
+    """
+    parsed = lib.the_entire_loop(pdf_path)
+    profs = util.get_professors_from_sections(list(parsed.sections_by_id.values()))
+    logger.info(f"{len(profs)} profs in {pdf_path.name} ({parsed.semester})")
+    return profs
 
 
 def get_official_profs(convex: Convex) -> list[str]:
@@ -119,6 +136,14 @@ def _main(
             help="Fill in pids missing from the ratings table with the local pids.json"
         ),
     ] = True,
+    pdf: Annotated[
+        Path | None,
+        typer.Option(
+            help="Also scrape the profs of this pdf, e.g. one you're about to upload",
+            exists=True,
+            dir_okay=False,
+        ),
+    ] = None,
     official: Annotated[
         bool, typer.Option(help="Also scrape the profs of the latest official upload")
     ] = True,
@@ -128,16 +153,19 @@ def _main(
     ] = False,
 ):
     """
-    Scrape the ratings of every known prof (and of the latest official upload's
-    profs) and save them in the convex ratings table
+    Scrape the ratings of every known prof (and of the profs of the given pdf
+    and of the latest official upload) and save them in the convex ratings table
     """
     logging.basicConfig(level=logging.INFO, format="%(message)s")
+
+    # parse first, so a bad pdf fails before anything slow
+    pdf_profs = get_pdf_profs(pdf) if pdf is not None else []
 
     convex = Convex(convex_dir, prod)
     logger.info(f"using the {'prod' if prod else 'dev'} deployment")
 
     pids = get_known_pids(convex, Files(mkdir=False).pids_path if local_pids else None)
-    profs = get_official_profs(convex) if official else []
+    profs = pdf_profs + (get_official_profs(convex) if official else [])
 
     ratings = scrape_known_and_new(pids, profs, max_workers=workers)
     n_found = sum(1 for r in ratings if r.pId is not None)
