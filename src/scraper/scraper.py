@@ -78,6 +78,40 @@ def scrape(
     return ratings
 
 
+def scrape_known_and_new(
+    known_pids: dict[str, str | None],
+    new_professors: Iterable[str],
+    max_workers: int | None = None,
+) -> list[Rating]:
+    """
+    Scrapes the ratings of every prof in known_pids (using their pid when known)
+    and of every new prof.
+
+    Unlike `scrape`, a prof whose scraping fails is logged and left out rather
+    than failing everything, so a stale rating is never replaced by a broken one.
+    """
+
+    professors = sorted(
+        {p for p in (*known_pids.keys(), *new_professors) if p.strip() != ""}
+    )
+
+    def fn(prof: str) -> Rating | None:
+        try:
+            return get_rating(prof, known_pids)
+        except Exception as err:
+            log(logging.WARNING, f"failed to scrape the rating of {prof}: {err}")
+            return None
+
+    log(logging.INFO, f"SCRAPING RATINGS of {len(professors)} profs")
+
+    with ThreadPoolExecutor(max_workers=max_workers) as e:
+        results = list(e.map(fn, professors))
+
+    log(logging.INFO, "FINISHED SCRAPING")
+
+    return [rating for rating in results if rating is not None]
+
+
 def _merge_pids_with_newer(
     saved_pids: dict[str, str | None], ratings: Iterable[Rating]
 ):

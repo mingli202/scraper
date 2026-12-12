@@ -5,6 +5,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 
+from api.ratings.router import router as ratings_router
 from api.sections.cache import load_section_cache
 from api.sections.helpers import load_ratings
 from api.sections.router import router as section_router
@@ -42,6 +43,7 @@ app.add_middleware(
 )
 
 app.include_router(section_router)
+app.include_router(ratings_router)
 
 
 @app.get("/")
@@ -74,8 +76,3 @@ async def get_rating_prof(prof: str, request: Request) -> Rating:
         )
 
     return ratings[prof]
-
-
-@app.get("/ratings")
-async def scrape_ratings() -> list[Rating]:
-    return []
