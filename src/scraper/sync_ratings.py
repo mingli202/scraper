@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_CONVEX_DIR = Path(__file__).parents[3] / "next-schedule-maker"
 UPSERT_BATCH_SIZE = 200
+KNOWN_PIDS_PAGE_SIZE = 500
 
 
 class Convex:
@@ -69,7 +70,7 @@ def get_known_pids(
         pids.update(util.get_saved_pids(local_pids_path))
         logger.info(f"{len(pids)} pids in {local_pids_path}")
 
-    known: list[dict[str, str | None]] = convex.run("ratings/queries:getKnownPids")
+    known = get_table_pids(convex)
     logger.info(f"{len(known)} profs in the ratings table")
 
     for row in known:
@@ -78,6 +79,24 @@ def get_known_pids(
             pids[prof] = pid
 
     return pids
+
+
+def get_table_pids(convex: Convex) -> list[dict[str, str | None]]:
+    """
+    The prof and pid of every rating in the ratings table, one page at a time
+    """
+    rows: list[dict[str, str | None]] = []
+    cursor: str | None = None
+
+    while True:
+        result = convex.run(
+            "ratings/queries:getKnownPidsPage",
+            {"paginationOpts": {"numItems": KNOWN_PIDS_PAGE_SIZE, "cursor": cursor}},
+        )
+        rows.extend(result["page"])
+        if result["isDone"]:
+            return rows
+        cursor = result["continueCursor"]
 
 
 def get_pdf_profs(pdf_path: Path) -> list[str]:

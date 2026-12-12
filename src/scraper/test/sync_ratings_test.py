@@ -17,8 +17,16 @@ class FakeConvex(sync_ratings.Convex):
 
     def run(self, function: str, args: dict[str, Any] | None = None) -> Any:
         self.calls.append((function, args))
-        if function == "ratings/queries:getKnownPids":
-            return self.known
+        if function == "ratings/queries:getKnownPidsPage":
+            assert args is not None
+            opts = args["paginationOpts"]
+            start = int(opts["cursor"] or 0)
+            end = start + opts["numItems"]
+            return {
+                "page": self.known[start:end],
+                "isDone": end >= len(self.known),
+                "continueCursor": str(end),
+            }
         return None
 
 
@@ -46,6 +54,18 @@ def test_known_pids_fall_back_to_the_local_pids(tmp_path: Path):
         "Gone, Glen": None,
         "Table, Tim": None,
     }
+
+
+def test_table_pids_are_read_page_by_page(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(sync_ratings, "KNOWN_PIDS_PAGE_SIZE", 2)
+    known: list[dict[str, str | None]] = [
+        {"prof": f"Prof, {i}", "pId": str(i)} for i in range(5)
+    ]
+    convex = FakeConvex(known)
+
+    assert sync_ratings.get_table_pids(convex) == known
+    cursors = [(args or {})["paginationOpts"]["cursor"] for _, args in convex.calls]
+    assert cursors == [None, "2", "4"]
 
 
 def test_save_ratings_upserts_in_batches(monkeypatch: pytest.MonkeyPatch):
