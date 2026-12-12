@@ -1,14 +1,15 @@
 from typing import Any
 import pytest
 from api.app import app
+from api.sections import helpers as section_helpers
 from api.sections import router as section_router
 from fastapi.testclient import TestClient
 
 from scraper.models import (
     DayTime,
-    GlobalAllSections,
     LecLab,
     LecLabType,
+    ParsedPdf,
     Rating,
     Section,
     Status,
@@ -39,7 +40,7 @@ def test_parse_uploaded_pdf_rejects_non_pdf():
 
 
 def test_parse_uploaded_pdf_returns_sections_schema(monkeypatch: pytest.MonkeyPatch):
-    def fake_parse(_pdf_path, _ratings, max_pages):
+    def fake_parse(_pdf_path, max_pages):
         assert max_pages == section_router.MAX_PDF_PAGES
         day_time = DayTime(
             day="M",
@@ -62,12 +63,9 @@ def test_parse_uploaded_pdf_returns_sections_schema(monkeypatch: pytest.MonkeyPa
             view_data=[{"0": [0, 2]}],
             leclabs=[leclab],
         )
-        return GlobalAllSections(
+        return ParsedPdf(
             semester="FALL 2026",
             sections_by_id={"201-NYA-05-00001": section},
-            filename="schedule.pdf",
-            sections_diff=None,
-            comments=[],
         )
 
     monkeypatch.setattr(section_router, "the_entire_loop", fake_parse)
@@ -88,7 +86,7 @@ def test_parse_uploaded_pdf_returns_sections_schema(monkeypatch: pytest.MonkeyPa
 
 
 def test_parse_uploaded_pdf_rejects_oversized_upload(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(section_router, "MAX_PDF_UPLOAD_BYTES", 10)
+    monkeypatch.setattr(section_helpers, "MAX_PDF_UPLOAD_BYTES", 10)
 
     res = client.post(
         "/sections/parse-pdf",

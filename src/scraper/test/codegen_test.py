@@ -2,10 +2,19 @@ import ast
 import pytest
 
 from scraper.codegen import (
+    convex,
     get_zod_string_from_type,
     handle_constant,
     handle_type_annotation,
+    zod,
 )
+
+
+def parse_annotation(input: str) -> ast.expr:
+    assign = ast.parse(input).body[0]
+    assert isinstance(assign, ast.AnnAssign)
+    assert isinstance(assign.target, ast.Name)
+    return assign.annotation
 
 
 @pytest.mark.parametrize(
@@ -22,7 +31,7 @@ def test_handle_constant(input: str, expected: str):
 
     assert isinstance(constant, ast.Constant)
 
-    res = handle_constant(constant)
+    res = handle_constant(constant, zod)
 
     assert res == expected
 
@@ -36,7 +45,7 @@ def test_handle_constant(input: str, expected: str):
     ],
 )
 def test_get_zod_string_from_type(input: str, expected: str):
-    assert get_zod_string_from_type(input) == expected
+    assert get_zod_string_from_type(input, zod) == expected
 
 
 @pytest.mark.parametrize(
@@ -82,19 +91,32 @@ def test_get_zod_string_from_type(input: str, expected: str):
     ],
 )
 def test_handle_type_annotation(input: str, expected: str):
-    body = ast.parse(input).body
-    assign = body[0]
+    assert handle_type_annotation(parse_annotation(input), zod) == expected
 
-    assert isinstance(assign, ast.AnnAssign)
 
-    target = assign.target
-    assert isinstance(target, ast.Name)
-    var_name = target.id
-
-    annotation = assign.annotation
-
-    print(var_name)
-    assert handle_type_annotation(annotation) == expected
+@pytest.mark.parametrize(
+    "input,expected",
+    [
+        ("an_int: int", "v.number()"),
+        ("a_string: str", "v.string()"),
+        ("a_null: None", "v.null()"),
+        ("a_dict: dict[str, int]", "v.record(v.string(), v.number())"),
+        ("a_list: list[str]", "v.array(v.string())"),
+        ("a_tuple: tuple[int, str]", "v.tuple([v.number(), v.string()])"),
+        ("an_union: str | None", "v.union(v.string(), v.null())"),
+        (
+            "a_mix_of_types: list[str] | int | None",
+            "v.union(v.array(v.string()), v.number(), v.null())",
+        ),
+        (
+            "a_nested_union: dict[str, list[str | None]]",
+            "v.record(v.string(), v.array(v.union(v.string(), v.null())))",
+        ),
+        ("a_reference_to_another_type: list[MyType]", "v.array(MyType)"),
+    ],
+)
+def test_handle_type_annotation_convex(input: str, expected: str):
+    assert handle_type_annotation(parse_annotation(input), convex) == expected
 
 
 if __name__ == "__main__":
